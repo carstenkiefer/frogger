@@ -1,10 +1,10 @@
 //! V4L2 camera access, IR-camera detection and IR emitter control.
 
-use crate::config::{CameraConfig, DepthConfig, EmitterControl};
+use crate::config::{CameraConfig, DepthConfig, EmitterControl, EMITTER_DB};
 use crate::vision::depth::{decode_z16, DepthImage};
 use crate::vision::Image;
 use anyhow::{bail, Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -252,6 +252,17 @@ pub struct Camera {
     pub height: u32,
     pub fourcc: [u8; 4],
     pub info: CameraInfo,
+    /// Where the IR emitter controls came from, if any were sent.
+    pub emitter: EmitterSource,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum EmitterSource {
+    None,
+    /// `camera.emitter` in the configuration.
+    Config,
+    /// FROGGER's database of known cameras (models of the entry).
+    Database(String),
 }
 
 /// One decoded frame plus colour statistics used for IR verification.
@@ -283,9 +294,34 @@ impl Camera {
             }
         }
         let dev = Box::new(Device::with_path(&path)?);
+        let mut emitter = EmitterSource::None;
         if let Some(em) = &cfg.emitter {
-            if let Err(e) = set_xu_control(dev.handle().fd(), em) {
-                log::warn!("could not enable IR emitter: {e}");
+            match set_xu_control(dev.handle().fd(), em) {
+                Ok(()) => emitter = EmitterSource::Config,
+                Err(e) => log::warn!("could not enable IR emitter: {e}"),
+            }
+        } else if cfg.emitter_database && info.kind != CameraKind::Rgb {
+            // Never sent to a colour camera: the vendor unit of an RGB node
+            // means something else.
+            let known = info
+                .usb_id
+                .as_deref()
+                .and_then(|id| known_emitter(Path::new(EMITTER_DB), id));
+            if let Some(k) = known {
+                let sent = k
+                    .controls
+                    .iter()
+                    .all(|c| match set_xu_control(dev.handle().fd(), c) {
+                        Ok(()) => true,
+                        Err(e) => {
+                            log::warn!("could not enable IR emitter ({}): {e}", k.usb_id);
+                            false
+                        }
+                    });
+                if sent {
+                    log::debug!("IR emitter of {} switched on from the database", k.usb_id);
+                    emitter = EmitterSource::Database(k.models.join(", "));
+                }
             }
         }
         let available: Vec<[u8; 4]> = dev.enum_formats()?.into_iter().map(|d| d.fourcc.repr).collect();
@@ -311,6 +347,7 @@ impl Camera {
             height: fmt.height,
             fourcc: fmt.fourcc.repr,
             info,
+            emitter,
         };
         for _ in 0..cfg.warmup_frames {
             let _ = cam.stream.next();
@@ -727,6 +764,76 @@ const UVCIOC_CTRL_QUERY: libc::c_ulong = 0xC000_0000
     | 0x21;
 const UVC_SET_CUR: u8 = 0x01;
 
+/// Known emitter controls of one camera model (`ir-emitters.toml`).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnownEmitter {
+    /// USB "vvvv:pppp", lowercase.
+    pub usb_id: String,
+    /// Laptops or cameras the entry was confirmed on.
+    #[serde(default)]
+    pub models: Vec<String>,
+    /// Sent in this order when the camera is opened.
+    pub controls: Vec<EmitterControl>,
+    /// Where the values were published or confirmed (URL).
+    pub source: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmitterDatabase {
+    pub format: u32,
+    #[serde(default)]
+    pub camera: Vec<KnownEmitter>,
+}
+
+/// Parse an emitter database and check it: lowercase `vvvv:pppp` ids, no
+/// duplicates, non-empty controls of a sane size.
+pub fn parse_emitter_database(src: &str) -> Result<EmitterDatabase> {
+    let db: EmitterDatabase = toml::from_str(src)?;
+    anyhow::ensure!(
+        db.format == 1,
+        "unsupported emitter database format {}",
+        db.format
+    );
+    let mut seen = std::collections::HashSet::new();
+    for k in &db.camera {
+        let valid_id = k.usb_id.len() == 9
+            && k.usb_id.as_bytes()[4] == b':'
+            && k.usb_id
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| i == 4 || b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        anyhow::ensure!(valid_id, "invalid usb_id {:?}", k.usb_id);
+        anyhow::ensure!(seen.insert(k.usb_id.clone()), "duplicate usb_id {}", k.usb_id);
+        anyhow::ensure!(!k.controls.is_empty(), "{}: no controls", k.usb_id);
+        for c in &k.controls {
+            anyhow::ensure!(
+                !c.control.is_empty() && c.control.len() <= 64,
+                "{}: control of {} bytes",
+                k.usb_id,
+                c.control.len()
+            );
+        }
+        anyhow::ensure!(
+            k.source.starts_with("https://"),
+            "{}: source must be a URL",
+            k.usb_id
+        );
+    }
+    Ok(db)
+}
+
+/// The database entry for a camera, if FROGGER knows it.
+pub fn known_emitter(db_path: &Path, usb_id: &str) -> Option<KnownEmitter> {
+    let src = std::fs::read_to_string(db_path).ok()?;
+    let db = parse_emitter_database(&src)
+        .map_err(|e| log::warn!("{}: {e:#}", db_path.display()))
+        .ok()?;
+    let id = usb_id.to_ascii_lowercase();
+    db.camera.into_iter().find(|k| k.usb_id == id)
+}
+
 /// Send SET_CUR to a UVC extension unit (how IR emitters are switched on;
 /// values come from linux-enable-ir-emitter or vendor documentation).
 pub fn set_xu_control(fd: libc::c_int, c: &EmitterControl) -> Result<()> {
@@ -786,6 +893,53 @@ pub fn import_emitter_config(src: &str) -> Result<Vec<EmitterControl>> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn shipped_emitter_database_is_valid() {
+        let src = include_str!("../../../packaging/ir-emitters.toml");
+        parse_emitter_database(src).unwrap();
+    }
+
+    #[test]
+    fn emitter_database_rejects_bad_entries() {
+        let entry = |id: &str, control: &str, source: &str| {
+            format!(
+                "format = 1\n[[camera]]\nusb_id = \"{id}\"\nmodels = [\"Test\"]\n\
+                 controls = [{{ unit = 14, selector = 6, control = [{control}] }}]\nsource = \"{source}\"\n"
+            )
+        };
+        let ok = entry("04f2:b6dd", "1, 3, 3", "https://example.org/1");
+        let db = parse_emitter_database(&ok).unwrap();
+        assert_eq!(db.camera[0].controls[0].control, vec![1, 3, 3]);
+        for bad in [
+            entry("04F2:B6DD", "1", "https://example.org/1"), // uppercase
+            entry("04f2-b6dd", "1", "https://example.org/1"),
+            entry("04f2:b6dd", "", "https://example.org/1"), // empty control
+            entry("04f2:b6dd", "1", "forum post"),           // no URL
+        ] {
+            assert!(parse_emitter_database(&bad).is_err(), "{bad}");
+        }
+        let twice = format!("{ok}{}", ok.trim_start_matches("format = 1\n"));
+        assert!(parse_emitter_database(&twice).is_err(), "duplicate");
+        assert!(parse_emitter_database("format = 2").is_err());
+    }
+
+    #[test]
+    fn known_emitter_is_found_case_insensitively() {
+        let dir = std::env::temp_dir().join(format!("frogger-emitters-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ir-emitters.toml");
+        std::fs::write(
+            &path,
+            "format = 1\n[[camera]]\nusb_id = \"30c9:00a8\"\nmodels = [\"Laptop\"]\n\
+             controls = [{ unit = 4, selector = 6, control = [1, 3, 2] }]\nsource = \"https://example.org/x\"\n",
+        )
+        .unwrap();
+        assert_eq!(known_emitter(&path, "30C9:00A8").unwrap().controls[0].unit, 4);
+        assert!(known_emitter(&path, "1234:5678").is_none());
+        assert!(known_emitter(&dir.join("missing.toml"), "30c9:00a8").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn virtual_cameras_are_recognised() {

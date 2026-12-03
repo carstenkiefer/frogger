@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 pub const CONFIG_PATH: &str = "/etc/frogger/config.toml";
 pub const DATA_DIR: &str = "/var/lib/frogger";
 pub const MODEL_DIR: &str = "/usr/share/frogger/models";
+/// Known IR emitter controls per camera model (USB id), shipped with FROGGER.
+pub const EMITTER_DB: &str = "/usr/share/frogger/ir-emitters.toml";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -36,6 +38,9 @@ pub struct CameraConfig {
     /// Values can be imported from linux-enable-ir-emitter with
     /// `frogger emitter import`.
     pub emitter: Option<EmitterControl>,
+    /// Without `emitter`, switch the emitter on with the controls FROGGER
+    /// knows for this camera model (ir-emitters.toml), if any.
+    pub emitter_database: bool,
     /// Optional "vendor:product" the device must report (camera pinning).
     /// Written by `frogger setup`; makes swapping in another camera fail.
     pub expected_usb_id: Option<String>,
@@ -90,6 +95,7 @@ impl Default for CameraConfig {
             height: 480,
             warmup_frames: 4,
             emitter: None,
+            emitter_database: true,
             expected_usb_id: None,
             allow_virtual: false,
             depth: DepthConfig::default(),
