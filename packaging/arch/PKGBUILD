@@ -56,6 +56,7 @@ package() {
     "$srcdir/face_detection_yunet_2023mar.onnx" "$srcdir/face_recognition_sface_2021dec.onnx" \
     "$srcdir/open_closed_eye.onnx"
   install -Dm644 packaging/config.toml "$pkgdir/usr/share/frogger/config.toml.example"
+  install -Dm644 packaging/ir-emitters.toml "$pkgdir/usr/share/frogger/ir-emitters.toml"
   install -d "$pkgdir/usr/share/frogger/pam.d"
   sed 's/@ACCOUNT@/system-auth/' packaging/pam.d/kde-face > "$pkgdir/usr/share/frogger/pam.d/kde-face"
   # Arch has no /usr/libexec: point the unit at /usr/lib/frogger.

@@ -44,6 +44,7 @@ PAMMODE=$(stat -c %a "$PAMDIR/pam_unix.so" 2>/dev/null || echo 644)
 inst "$PAMMODE" lib/pam_frogger.so "$PAMDIR/pam_frogger.so"
 for f in share/models/*.onnx; do inst 644 "$f" "/usr/share/frogger/models/$(basename "$f")"; done
 inst 644 share/config.toml.example /usr/share/frogger/config.toml.example
+inst 644 share/ir-emitters.toml /usr/share/frogger/ir-emitters.toml
 sed "s/@ACCOUNT@/$ACCOUNT/" share/pam.d/kde-face > /tmp/frogger-kde-face.$$
 inst 644 /tmp/frogger-kde-face.$$ /usr/share/frogger/pam.d/kde-face
 rm -f /tmp/frogger-kde-face.$$

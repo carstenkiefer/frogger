@@ -76,8 +76,9 @@ fixes always come first.
   re-sealing guidance for firmware updates.
 * Duress gesture (e.g. keeping the eyes closed) that refuses the match and
   disables face login until the next password login.
-* Built-in database of IR emitter controls per camera model (USB id), so
-  most cameras work without linux-enable-ir-emitter.
+* ~~Built-in database of IR emitter controls per camera model~~ (done in
+  0.3.1, starts empty): there is no public collection of confirmed values,
+  so the database grows from `frogger emitter export` reports of users.
 * Talk to the GDM developers about a native face slot (like `kde-face` in
   Plasma 6.8), which would make the extension unnecessary.
 

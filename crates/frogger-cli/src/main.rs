@@ -109,10 +109,13 @@ enum Cmd {
     },
     /// Import IR emitter settings from linux-enable-ir-emitter
     Emitter {
-        #[arg(value_parser = ["import"])]
+        /// import: take over a linux-enable-ir-emitter configuration;
+        /// export: print the configured control as an entry for FROGGER's
+        /// camera database, to share it
+        #[arg(value_parser = ["import", "export"])]
         action: String,
-        /// linux-enable-ir-emitter TOML file
-        path: PathBuf,
+        /// linux-enable-ir-emitter TOML file (import)
+        path: Option<PathBuf>,
     },
 }
 
@@ -202,6 +205,69 @@ fn call(socket: &str, op: Op, lang: &str) -> Result<(AuthStatus, String, Option<
         }
     }
 }
+
+/// `frogger emitter export`: the configured emitter control as an entry of
+/// FROGGER's camera database (`ir-emitters.toml`), ready to be shared.
+fn emitter_export(config: &Path, lang: &str) -> Result<()> {
+    let cfg = Config::load(config)?;
+    let Some(c) = &cfg.camera.emitter else {
+        bail!("{}", tr(lang, "cli.emitter.export_none", &[]));
+    };
+    let usb_id = cfg
+        .camera
+        .expected_usb_id
+        .clone()
+        .or_else(|| {
+            let dev = PathBuf::from(&cfg.camera.device);
+            camera::probe(&dev).ok().and_then(|i| i.usb_id)
+        })
+        .or_else(|| {
+            camera::list_cameras()
+                .into_iter()
+                .find(|i| i.kind != CameraKind::Rgb && !i.depth)
+                .and_then(|i| i.usb_id)
+        })
+        .context("could not determine the USB id of the camera")?;
+    let dmi = |f: &str| {
+        std::fs::read_to_string(format!("/sys/class/dmi/id/{f}"))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
+    // Lenovo keeps the marketing name in product_version.
+    let model = [dmi("sys_vendor"), dmi("product_version"), dmi("product_name")]
+        .into_iter()
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|c| (c.is_ascii_graphic() || *c == ' ') && *c != '"' && *c != '\\')
+        .collect::<String>();
+    let control = c
+        .control
+        .iter()
+        .map(|b| b.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    println!(
+        "{}\n",
+        tr(lang, "cli.emitter.export_intro", &[("url", EMITTER_ISSUE_URL)])
+    );
+    println!("[[camera]]");
+    println!("usb_id = \"{}\"", usb_id.to_ascii_lowercase());
+    if model.is_empty() {
+        println!("models = []");
+    } else {
+        println!("models = [\"{model}\"]");
+    }
+    println!(
+        "controls = [{{ unit = {}, selector = {}, control = [{control}] }}]",
+        c.unit, c.selector
+    );
+    println!("source = \"{EMITTER_ISSUE_URL}\"");
+    Ok(())
+}
+
+const EMITTER_ISSUE_URL: &str = "https://github.com/carstenkiefer/frogger/issues/new?template=ir-emitter.yml";
 
 fn run(cli: Cli, lang: &str) -> Result<()> {
     match cli.cmd {
@@ -311,8 +377,10 @@ fn run(cli: Cli, lang: &str) -> Result<()> {
         }
         Cmd::Ssh { action } => ssh(&action, lang),
         Cmd::Gnome { action } => gnome::run(&action, &cli.config, lang),
+        Cmd::Emitter { action, .. } if action == "export" => emitter_export(&cli.config, lang),
         Cmd::Emitter { path, .. } => {
             require_root(lang)?;
+            let path = path.context("missing path of the linux-enable-ir-emitter configuration")?;
             let src =
                 std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
             let controls = camera::import_emitter_config(&src)?;
@@ -416,7 +484,12 @@ fn detect_cameras(cfg: &Config) -> Detected {
         let (kind, ev, stats) = match Camera::open(&cam_cfg) {
             Ok(mut cam) => {
                 let stats = camera::capture_stats(&mut cam, 12).ok();
-                let (k, e) = camera::classify(&info, stats.as_ref());
+                let (k, mut e) = camera::classify(&info, stats.as_ref());
+                if let camera::EmitterSource::Database(models) = &cam.emitter {
+                    e.push(format!(
+                        "IR emitter switched on from FROGGER's camera database ({models})"
+                    ));
+                }
                 (k, e, stats)
             }
             Err(e) => {
@@ -535,6 +608,7 @@ fn doctor(config: &Path, socket: &str, lang: &str) -> Result<()> {
             );
             if *kind == CameraKind::Infrared && camera::emitter_looks_off(st) {
                 println!("      (!) {}", tr(lang, "cli.doctor.emitter_dark", &[]));
+                println!("      {}", tr(lang, "cli.doctor.emitter_share", &[]));
             }
         }
     }

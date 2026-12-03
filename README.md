@@ -144,14 +144,26 @@ runs on your machine – and live in a separate repository because some of
 them have their own licenses. `frogger doctor` shows whether a voice is
 installed.
 
-Many IR cameras need their emitter switched on via a UVC extension unit. If
-the image is dark, configure it with
+**IR emitter.** Many IR cameras only switch their emitter on after a
+vendor-specific UVC command. FROGGER sends it by itself for camera models in
+its database (`/usr/share/frogger/ir-emitters.toml`). If `frogger doctor`
+reports a dark image for your camera, configure it once with
 [linux-enable-ir-emitter](https://github.com/EmixamPP/linux-enable-ir-emitter)
 and import the result (the daemon applies it itself afterwards):
 
 ```bash
 sudo frogger emitter import ~/.config/linux-enable-ir-emitter.toml
 ```
+
+Then please share it, so that the camera works for everyone without setup –
+the output contains only the USB id, the laptop model and the control values:
+
+```bash
+frogger emitter export
+```
+
+and paste it into a [new issue](https://github.com/carstenkiefer/frogger/issues/new?template=ir-emitter.yml).
+The database only takes entries confirmed on real hardware.
 
 ### Fedora / RHEL notes
 

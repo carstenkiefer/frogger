@@ -53,6 +53,7 @@ stage() {
     "$MODEL_DIR/face_detection_yunet_2023mar.onnx" "$MODEL_DIR/face_recognition_sface_2021dec.onnx" \
     "$MODEL_DIR/open_closed_eye.onnx"
   install -Dm644 "$ROOT/packaging/config.toml" "$r/usr/share/frogger/config.toml.example"
+  install -Dm644 "$ROOT/packaging/ir-emitters.toml" "$r/usr/share/frogger/ir-emitters.toml"
   install -d "$r/usr/share/frogger/pam.d"
   sed "s/@ACCOUNT@/$account/" "$ROOT/packaging/pam.d/kde-face" > "$r/usr/share/frogger/pam.d/kde-face"
   chmod 644 "$r/usr/share/frogger/pam.d/kde-face"
@@ -113,6 +114,7 @@ install -Dm644 -t "$T/share/models" \
   "$MODEL_DIR/face_detection_yunet_2023mar.onnx" "$MODEL_DIR/face_recognition_sface_2021dec.onnx" \
     "$MODEL_DIR/open_closed_eye.onnx"
 install -Dm644 "$ROOT/packaging/config.toml" "$T/share/config.toml.example"
+install -Dm644 "$ROOT/packaging/ir-emitters.toml" "$T/share/ir-emitters.toml"
 install -Dm644 "$ROOT/packaging/pam.d/kde-face" "$T/share/pam.d/kde-face"
 install -Dm644 -t "$T/systemd" "$ROOT/packaging/systemd/frogger.socket" "$ROOT/packaging/systemd/frogger.service" \
   "$ROOT/packaging/sysusers.d/frogger.conf"

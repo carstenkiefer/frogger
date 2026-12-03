@@ -1,0 +1,27 @@
+name: IR emitter of a camera
+description: Share the IR emitter control of your camera, so that FROGGER switches it on without setup for everyone.
+title: "IR emitter: <laptop model> (<usb id>)"
+labels: ["ir-emitter"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Only share values that work on your machine: with them `frogger doctor` shows a bright IR image and `frogger test` recognises you.
+        The entry contains your camera's USB id, the laptop model and the control values – nothing personal.
+  - type: textarea
+    id: entry
+    attributes:
+      label: Output of `frogger emitter export`
+      render: toml
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `sudo frogger doctor` (camera part)
+      render: text
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution and kernel
+      placeholder: Ubuntu 24.04, 6.8
