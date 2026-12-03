@@ -1,6 +1,6 @@
 # GNOME: face login next to the password field
 
-Status: **experimental (0.3).** Without the extension FROGGER runs inside the
+Status: **experimental (since 0.4).** Without the extension FROGGER runs inside the
 `gdm-password` PAM service (see the README): recognition runs *before* the
 password prompt, which appears after at most 4 s (2 s if nobody looks at the
 camera). The optional extension runs face recognition *in parallel* to the
@@ -37,7 +37,7 @@ removing the package) returns to the `gdm-password` path.
     password; it is retried twice per prompt (1.5 s apart), then only the
     password remains until the prompt resets;
   * typing the password ends the face service; the daemon notices the closed
-    connection and stops the camera at once (0.3).
+    connection and stops the camera at once.
 * **Configuration:** `frogger gnome enable` replaces `gdm-password` by
   `gdm-frogger` in `auth.services`, so recognition never runs twice.
   `gdm-frogger` is a login service: the first login after boot still needs
