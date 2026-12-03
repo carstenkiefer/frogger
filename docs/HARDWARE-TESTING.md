@@ -63,7 +63,9 @@ after testing.
 ## 5. Desktop flows
 
 * GNOME: lock (`Super+L`), press a key, look and blink → unlocked. Reboot →
-  first login asks for the password (keyring).
+  first login asks for the password (keyring). With the extension
+  (`frogger gnome enable`) follow the test steps in
+  [GNOME-SHELL.md](GNOME-SHELL.md#testing-on-a-new-gnome-version).
 * KDE Plasma 6.3/6.6: lock, press Enter on the empty field, look and blink.
   Plasma ≥ 6.8: enable the face authenticator, recognition starts on its own.
 * Terminal: `sudo -k true`, `su - <user>`, `pkexec true`.

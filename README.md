@@ -7,16 +7,25 @@ and authorise `sudo`, `su` and polkit prompts with your face – on devices with
 an **infrared camera**, with a liveness check so that **a photo alone can never
 log you in**.
 
-> **Status: early development.** The pipeline is tested with the real models
-> and simulated camera input, but not yet validated on a broad range of IR
-> camera hardware ([test procedure](docs/HARDWARE-TESTING.md)). Do not rely on
-> it as the only safeguard yet; the password always keeps working.
-> What comes next: [roadmap](docs/ROADMAP.md).
+> **Status: alpha.** Field-tested on two laptops (Lenovo Yoga with a strobing
+> IR emitter on Ubuntu 26.04, an older Yoga with a constant emitter on
+> Ubuntu 24.04), with and without glasses; packaging and installation are
+> tested in CI on more distributions. Not yet validated on a broad range of
+> IR cameras ([test procedure](docs/HARDWARE-TESTING.md)) – reports from other
+> hardware are very welcome. Do not rely on it as the only safeguard yet; the
+> password always keeps working. What comes next: [roadmap](docs/ROADMAP.md).
 
 ## Highlights
 
 * **IR + blink liveness.** Screens are invisible to IR cameras; printed photos
   cannot blink. See [SECURITY.md](SECURITY.md) for the full threat model.
+* **Enrollment you can follow with your eyes closed.** Live steps that wait
+  until the camera has seen them, hints ("come closer", "too dark"), sounds,
+  and spoken prompts with an optional voice package. `frogger refine` adds
+  samples later, e.g. with glasses.
+* **GNOME: next to the password field (experimental).** With the
+  `frogger-gnome` extension, recognition runs in parallel to the password
+  field on the lock and login screen, like a fingerprint reader.
 * **No face login from remote sessions.** Locality is derived from
   systemd-logind for the requesting process – SSH users can't ride on your
   face.
@@ -41,7 +50,11 @@ log you in**.
   servers via `pam_ssh_agent_auth` – see [docs/SSH.md](docs/SSH.md).
 * **Face data sealed to the TPM** (systemd ≥ 254): templates are encrypted
   with a key that only this device's TPM 2.0 chip can unlock.
-* **amd64 and arm64**, `.deb` and `.rpm`, built and install-tested in CI.
+* **Virtual cameras refused.** v4l2loopback and similar devices, into which
+  any program could feed images, are never used by default.
+* **Signed package repository** for Debian/Ubuntu and Fedora/RHEL (amd64 and
+  arm64), plus `.tar.gz` and an Arch `PKGBUILD` – built and install-tested in
+  CI. IR emitters of known cameras are switched on without extra tools.
 
 ## Supported systems
 
@@ -51,11 +64,12 @@ log you in**.
 | Debian 13 "trixie" (GNOME 48 / Plasma 6.3) | primary target, `.deb` |
 | Fedora, RHEL / AlmaLinux / Rocky 10 | `.rpm`, PAM set up manually (authselect) |
 | Arch Linux and derivatives | `PKGBUILD` in `packaging/arch` |
-| Debian 12, Ubuntu 22.04/24.04, RHEL 9 and derivatives | best effort: packages install and run (tested in CI); [Howdy](https://github.com/boltgolt/howdy) is an established alternative there |
+| Ubuntu 24.04 LTS (GNOME 46) | tested on hardware, `.deb` (systemd 255: TPM sealing works since 0.2.3) |
+| Debian 12, Ubuntu 22.04, RHEL 9 and derivatives | best effort: packages install and run (tested in CI); [Howdy](https://github.com/boltgolt/howdy) is an established alternative there |
 | Other glibc distributions (Gentoo, Void, Slackware, …) | generic `.tar.gz` with `install.sh` / `uninstall.sh` |
 | musl-based (Alpine), NixOS | not supported yet |
 | CPU | amd64 (x86-64 baseline) and arm64; binaries need glibc ≥ 2.34 |
-| Cameras | V4L2/UVC devices (GREY, Y8I, Y10, Y12, Y16, YUYV, UYVY, NV12/NV21, YU12/YV12, MJPG), IR emitters that are always on or strobe, combined RGB+IR laptop cameras. MIPI/IPU6 cameras need a V4L2 bridge (libcamera/v4l2loopback). |
+| Cameras | V4L2/UVC devices (GREY, Y8I, Y10, Y12, Y16, YUYV, UYVY, NV12/NV21, YU12/YV12, MJPG), IR emitters that are always on or strobe, combined RGB+IR laptop cameras. MIPI/IPU6 IR cameras would need a V4L2 bridge such as v4l2loopback, which is refused by default because any program can feed images into it (`policy.allow_virtual_camera`, testing only). |
 
 ## Installation
 
@@ -200,9 +214,11 @@ The installer finds the PAM module directory of the distribution, creates the
   seen. `frogger doctor` shows the measured frame rate of your camera.
 * **Distance and posture:** sit at your usual working distance (40–70 cm)
   and look at the screen; enroll in the same position you usually work in.
-* **Glasses:** strong reflections of the IR emitter can hide the eyes. If
-  enrollment reports that open and closed eyes cannot be told apart, tilt
-  the glasses slightly or enroll without them.
+* **Glasses:** if you usually wear glasses, add samples with them:
+  `sudo frogger refine --label glasses` (field test: the similarity with
+  glasses rose from 0.48–0.71 to 0.62–0.88). Strong reflections of the IR
+  emitter can hide the eyes; if enrollment reports that open and closed eyes
+  cannot be told apart, tilt the glasses slightly or enroll without them.
 * **Not now?** Look away: when no face is seen for 2 seconds, FROGGER gives
   up and the password prompt appears.
 * **Diagnosis:** `frogger test` prints similarity and liveness statistics;
@@ -276,7 +292,7 @@ sensitive_device = true      # forces IR + blink, forbids RGB
 ## Architecture
 
 ```
- sudo / su / pkexec / gdm / sddm / kscreenlocker
+ sudo / su / pkexec / gdm / sddm / kscreenlocker / GNOME extension (gdm-frogger)
         │  libpam
         ▼
  pam_frogger.so ── JSON lines over /run/frogger/frogger.sock ──► froggerd
@@ -314,7 +330,8 @@ Releases and the package repository: [docs/RELEASING.md](docs/RELEASING.md).
   13, Ubuntu 26.04 and Fedora containers. To save runner time this happens
   for pull requests, release tags and manual runs ("Run workflow"); plain
   pushes to `main` only run lint and tests, docs-only changes nothing. Tags
-  `v*` publish a release with `SHA256SUMS`.
+  `v*` publish a release with `SHA256SUMS`; the signed APT/DNF repository on
+  GitHub Pages follows automatically ([docs/RELEASING.md](docs/RELEASING.md)).
 * **No Flatpak / Snap.** FROGGER consists of a PAM module loaded by `sudo`,
   GDM and SDDM, a privileged system service and changes to `/etc/pam.d`.
   Flatpak is designed for sandboxed desktop apps and cannot install any of
